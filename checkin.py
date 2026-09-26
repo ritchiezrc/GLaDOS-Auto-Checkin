@@ -174,11 +174,11 @@ def validate_cookie(cookie: str) -> Tuple[bool, str]:
         return False, "Cookie 为空"
     cookie = cookie.strip()
     keys = {part.split("=", 1)[0].strip() for part in cookie.split(";") if part.strip()}
-    if "koa:sess" not in keys:
-        return False, "Cookie 缺少必要字段: koa:sess"
-    if "koa:sess.sig" not in keys:
-        return False, "Cookie 缺少必要字段: koa:sess.sig"
-    return True, ""
+    if not (("koa:sess" in keys) or ("gld:sess" in keys)):
+        return False, "Cookie 缺少会话字段 (koa:sess 或 gld:sess)"
+    if not (("koa:sess.sig" in keys) or ("gld:sess.sig" in keys)):
+        return False, "Cookie 缺少会话签名字段 (koa:sess.sig 或 gld:sess.sig)"
+
 
 
 def is_retryable(exc: Exception) -> bool:
