@@ -178,6 +178,8 @@ def validate_cookie(cookie: str) -> Tuple[bool, str]:
         return False, "Cookie 缺少会话字段 (koa:sess 或 gld:sess)"
     if not (("koa:sess.sig" in keys) or ("gld:sess.sig" in keys)):
         return False, "Cookie 缺少会话签名字段 (koa:sess.sig 或 gld:sess.sig)"
+    return True, ""
+
 
 
 
