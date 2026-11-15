@@ -27,6 +27,7 @@ logger = logging.getLogger("GLaDOS")
 
 # ==================== 配置 ====================
 CHECKIN_URL = "https://glados.cloud/api/user/checkin"
+CHALLENGE_URL = "https://glados.cloud/api/user/checkin/challenge"
 STATUS_URL = "https://glados.cloud/api/user/status"
 POINTS_URL = "https://glados.cloud/api/user/points"
 EXCHANGE_URL = "https://glados.cloud/api/user/exchange"
@@ -34,9 +35,9 @@ HEADERS_BASE = {
     "origin": "https://glados.cloud",
     "referer": "https://glados.cloud/console/checkin",
     "user-agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "Mozilla/5.0 (X11; Linux x86_64) "
         "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/120.0.0.0 Safari/537.36"
+        "Chrome/141.0.0.0 Safari/537.36"
     ),
     # 注意：使用 requests 的 json= 参数时会自动设置 Content-Type: application/json，
     # 此处无需（也不应）手动设置 content-type，否则与 requests 默认行为重复。
@@ -514,9 +515,31 @@ def classify_checkin(code: Any, message: str) -> str:
 
 
 @retry_on_failure()
+
+def build_checkin_payload(session, headers):
+    # 按官网新协议组装签到参数：先 GET challenge 领 nonce，再算 proof。
+    # proof = SHA-256(nonce + ".glados-observe-v1") 十六进制摘要（与官网前端一致）；
+    # 领挑战后至少等待 2.6 秒再提交。异常时回退旧 PAYLOAD，不破坏原有行为。
+    try:
+        started = time.time()
+        r = session.get(CHALLENGE_URL, headers=headers, timeout=TIMEOUT)
+        r.raise_for_status()
+        ch = require_json(r)
+        nonce = ch.get("nonce")
+        if ch.get("code") == 0 and nonce:
+            proof = hashlib.sha256((str(nonce) + ".glados-observe-v1").encode("utf-8")).hexdigest()
+            elapsed = time.time() - started
+            if elapsed < 2.6:
+                time.sleep(2.6 - elapsed)
+            return {**PAYLOAD, "nonce": nonce, "proof": proof, "tsState": "off"}
+        logger.warning("签到挑战响应异常，回退旧参数: code=%s", ch.get("code"))
+    except Exception as e:
+        logger.warning("领取签到挑战失败，回退旧参数: %s", e)
+    return PAYLOAD
+
 def checkin_request(session: requests.Session, headers: Dict[str, str]) -> Dict[str, Any]:
     """执行签到请求（带重试）"""
-    r = session.post(CHECKIN_URL, headers=headers, json=PAYLOAD, timeout=TIMEOUT)
+    r = session.post(CHECKIN_URL, headers=headers, json=build_checkin_payload(session, headers), timeout=TIMEOUT)
     r.raise_for_status()
     return require_json(r)  # 非 JSON 响应抛异常进入重试（M1）
 
